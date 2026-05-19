@@ -1,0 +1,318 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  EMPLOYEE
+  MANAGER
+  ADMIN
+}
+
+enum GoalStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  REWORK_REQUESTED
+  LOCKED
+}
+
+enum UoMType {
+  NUMERIC
+  PERCENTAGE
+  TIMELINE
+  ZERO_BASED
+}
+
+enum CheckinStatus {
+  NOT_STARTED
+  ON_TRACK
+  COMPLETED
+}
+
+enum CycleType {
+  GOAL_SETTING
+  Q1
+  Q2
+  Q3
+  Q4
+}
+
+enum AuditActionType {
+  CREATE
+  UPDATE
+  DELETE
+  APPROVE
+  REJECT
+  REWORK_REQUEST
+  LOCK
+  UNLOCK
+  CHECKIN_UPDATE
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  password        String
+  firstName       String
+  lastName        String
+  role            UserRole @default(EMPLOYEE)
+
+  department      String?
+
+  managerId       String?
+  manager         User?    @relation("ManagerToEmployee", fields: [managerId], references: [id])
+  employees       User[]   @relation("ManagerToEmployee")
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  goalSheets      GoalSheet[]
+  submittedGoals  Goal[]
+  approvals       GoalApproval[]
+  checkinComments CheckinComment[]
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+  sharedGoals     SharedGoal[]
+
+  @@index([email])
+  @@index([managerId])
+}
+
+model Cycle {
+  id               String   @id @default(cuid())
+
+  type             CycleType
+  name             String
+
+  startDate        DateTime
+  endDate          DateTime
+
+  isActive         Boolean  @default(false)
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  goalSheets       GoalSheet[]
+  quarterlyUpdates QuarterlyUpdate[]
+
+  @@unique([type, startDate])
+  @@index([isActive])
+}
+
+model GoalSheet {
+  id                String      @id @default(cuid())
+
+  userId            String
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  cycleId           String
+  cycle             Cycle       @relation(fields: [cycleId], references: [id])
+
+  status            GoalStatus  @default(DRAFT)
+
+  totalWeightage    Float       @default(0)
+
+  submittedAt       DateTime?
+  approvedAt        DateTime?
+  rejectedAt        DateTime?
+  lockedAt          DateTime?
+
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  goals             Goal[]
+  approvals         GoalApproval[]
+  quarterlyUpdates  QuarterlyUpdate[]
+
+  @@unique([userId, cycleId])
+  @@index([userId])
+  @@index([cycleId])
+  @@index([status])
+}
+
+model Goal {
+  id                 String            @id @default(cuid())
+
+  goalSheetId        String
+  goalSheet          GoalSheet         @relation(fields: [goalSheetId], references: [id], onDelete: Cascade)
+
+  createdById        String
+  createdBy          User              @relation(fields: [createdById], references: [id])
+
+  thrustArea         String
+  title              String
+  description        String?
+
+  uomType            UoMType
+
+  target             Float
+  weightage          Float
+
+  isSharedGoal       Boolean           @default(false)
+
+  sharedGoalId       String?
+  sharedGoal         SharedGoal?       @relation("PrimarySharedGoal", fields: [sharedGoalId], references: [id])
+
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  approvals          GoalApproval[]
+  quarterlyUpdates   QuarterlyUpdate[]
+
+  @@index([goalSheetId])
+  @@index([createdById])
+  @@index([sharedGoalId])
+}
+
+model SharedGoal {
+  id               String      @id @default(cuid())
+
+  createdById      String
+  createdBy        User        @relation(fields: [createdById], references: [id])
+
+  thrustArea       String
+  title            String
+  description      String?
+
+  uomType          UoMType
+  target           Float
+
+  assignedUsers    String[]    @default([])
+
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  goals            Goal[]      @relation("PrimarySharedGoal")
+
+  @@index([createdById])
+}
+
+model GoalApproval {
+  id                 String      @id @default(cuid())
+
+  goalId             String
+  goal               Goal        @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  goalSheetId        String
+  goalSheet          GoalSheet   @relation(fields: [goalSheetId], references: [id], onDelete: Cascade)
+
+  approverId         String
+  approver           User        @relation(fields: [approverId], references: [id])
+
+  status             GoalStatus
+
+  comments           String?
+
+  initialTarget      Float?
+  initialWeightage   Float?
+
+  modifiedTarget     Float?
+  modifiedWeightage  Float?
+
+  approvedAt         DateTime?
+  rejectedAt         DateTime?
+
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@unique([goalId])
+  @@index([approverId])
+  @@index([goalSheetId])
+}
+
+model QuarterlyUpdate {
+  id                String          @id @default(cuid())
+
+  goalSheetId       String
+  goalSheet         GoalSheet       @relation(fields: [goalSheetId], references: [id], onDelete: Cascade)
+
+  goalId            String
+  goal              Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  cycleId           String
+  cycle             Cycle           @relation(fields: [cycleId], references: [id])
+
+  achievement       Float?
+
+  status            CheckinStatus   @default(NOT_STARTED)
+
+  progressScore     Float?
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  comments          CheckinComment[]
+
+  @@unique([goalId, cycleId])
+  @@index([goalSheetId])
+  @@index([goalId])
+  @@index([cycleId])
+}
+
+model CheckinComment {
+  id                 String            @id @default(cuid())
+
+  quarterlyUpdateId  String
+  quarterlyUpdate    QuarterlyUpdate   @relation(fields: [quarterlyUpdateId], references: [id], onDelete: Cascade)
+
+  commentedById      String
+  commentedBy        User              @relation(fields: [commentedById], references: [id])
+
+  comment            String
+
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([quarterlyUpdateId])
+  @@index([commentedById])
+}
+
+model AuditLog {
+  id              String            @id @default(cuid())
+
+  userId          String
+  user            User              @relation(fields: [userId], references: [id])
+
+  actionType      AuditActionType
+
+  entityType      String
+  entityId        String
+
+  oldValues       Json?
+  newValues       Json?
+
+  createdAt       DateTime          @default(now())
+
+  @@index([userId])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id               String      @id @default(cuid())
+
+  userId           String
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type             String
+  title            String
+  message          String
+
+  relatedEntityId  String?
+
+  isRead           Boolean     @default(false)
+  readAt           DateTime?
+
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([isRead])
+}
